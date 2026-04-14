@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Entity Ownership Map</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  :root{
+    --bg:#0f1117;--bg2:#161b27;--bg3:#1e2535;--bg4:#252d3e;
+    --border:#2e3a52;--border2:#3d4d6a;
+    --text:#e8eaf0;--text2:#a0aec0;--text3:#6b7a99;
+    --blue:#4a9eff;--blue2:#2d6bbf;--blue3:#1a3d7a;
+    --green:#3dd68c;--green2:#1a8a56;
+    --amber:#f6c342;--amber2:#a87d1a;
+    --coral:#ff6b6b;--coral2:#a83838;
+    --teal:#36c8c8;--teal2:#1a7878;
+    --purple:#9b72ff;--purple2:#5a3aaa;
+    --radius:8px;--radius-lg:12px;
+    --shadow:0 4px 24px rgba(0,0,0,0.5);
+  }
+  html,body,#root{height:100%;width:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,sans-serif;font-size:13px}
+  button{cursor:pointer;border:none;font:inherit;border-radius:var(--radius);transition:all .15s}
+  input,select{font:inherit;border-radius:var(--radius)}
+  textarea{font:inherit;border-radius:var(--radius)}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+
+  /* Layout */
+  .app{display:flex;height:100%;overflow:hidden}
+  .sidebar{width:280px;min-width:280px;background:var(--bg2);border-right:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;z-index:10}
+  .sidebar-header{padding:16px;border-bottom:1px solid var(--border);flex-shrink:0}
+  .sidebar-title{font-size:14px;font-weight:600;color:var(--text);letter-spacing:.3px}
+  .sidebar-sub{font-size:11px;color:var(--text3);margin-top:2px}
+  .sidebar-body{flex:1;overflow-y:auto;padding:12px}
+  .main{flex:1;display:flex;flex-direction:column;overflow:hidden;position:relative}
+  .toolbar{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--bg2);border-bottom:1px solid var(--border);flex-shrink:0;flex-wrap:wrap}
+  .graph-wrap{flex:1;position:relative;overflow:hidden;background:var(--bg)}
+  .detail-panel{width:300px;min-width:300px;background:var(--bg2);border-left:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden}
+  .detail-header{padding:14px 16px;border-bottom:1px solid var(--border);flex-shrink:0}
+  .detail-body{flex:1;overflow-y:auto;padding:12px}
+
+  /* Controls */
+  .btn{padding:5px 10px;background:var(--bg3);border:1px solid var(--border);color:var(--text2);font-size:12px}
+  .btn:hover{background:var(--bg4);color:var(--text);border-color:var(--border2)}
+  .btn.primary{background:var(--blue2);border-color:var(--blue);color:#fff}
+  .btn.primary:hover{background:var(--blue);color:#fff}
+  .btn.danger{background:var(--coral2);border-color:var(--coral);color:#fff}
+  .btn.danger:hover{background:var(--coral);color:#fff}
+  .btn.active{background:var(--blue3);border-color:var(--blue);color:var(--blue)}
+  .btn-icon{width:28px;height:28px;display:flex;align-items:center;justify-content:center;padding:0;font-size:14px}
+  .depth-control{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2)}
+  .depth-val{min-width:16px;text-align:center;color:var(--text);font-weight:600}
+  .search-wrap{position:relative;flex:1;min-width:160px}
+  .search-input{width:100%;background:var(--bg3);border:1px solid var(--border);color:var(--text);padding:5px 8px 5px 28px;font-size:12px;border-radius:var(--radius);outline:none}
+  .search-input:focus{border-color:var(--blue)}
+  .search-icon{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--text3);font-size:12px;pointer-events:none}
+  .search-results{position:absolute;top:calc(100% + 4px);left:0;right:0;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);z-index:100;max-height:200px;overflow-y:auto;box-shadow:var(--shadow)}
+  .search-result{padding:7px 10px;cursor:pointer;border-bottom:1px solid var(--border)}
+  .search-result:last-child{border-bottom:none}
+  .search-result:hover{background:var(--bg4)}
+  .search-result-name{font-weight:500;color:var(--text)}
+  .search-result-id{font-size:11px;color:var(--text3)}
+  .divider{width:1px;height:20px;background:var(--border);flex-shrink:0}
+  .label{font-size:11px;color:var(--text3);white-space:nowrap}
+  .toggle{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:11px;color:var(--text2)}
+  .toggle-track{width:28px;height:16px;background:var(--border);border-radius:8px;position:relative;transition:background .15s}
+  .toggle-track.on{background:var(--blue2)}
+  .toggle-thumb{width:12px;height:12px;background:#fff;border-radius:50%;position:absolute;top:2px;left:2px;transition:left .15s}
+  .toggle-track.on .toggle-thumb{left:14px}
+
+  /* Data panel */
+  .section-label{font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.8px;color:var(--text3);margin-bottom:8px;margin-top:4px}
+  .upload-area{border:2px dashed var(--border);border-radius:var(--radius-lg);padding:20px;text-align:center;cursor:pointer;transition:all .15s;margin-bottom:12px}
+  .upload-area:hover,.upload-area.drag{border-color:var(--blue);background:rgba(74,158,255,.05)}
+  .upload-area p{color:var(--text3);font-size:12px;margin-top:6px}
+  .upload-btn{background:var(--blue2);color:#fff;border:1px solid var(--blue);padding:6px 12px;font-size:12px;border-radius:var(--radius);display:inline-block;cursor:pointer}
+  .upload-btn:hover{background:var(--blue)}
+  .csv-paste{width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text2);padding:8px;font-size:11px;font-family:monospace;resize:vertical;min-height:80px;max-height:200px;outline:none;border-radius:var(--radius)}
+  .csv-paste:focus{border-color:var(--blue)}
+  .schema-tabs{display:flex;gap:4px;margin-bottom:8px}
+  .schema-tab{flex:1;text-align:center;padding:5px;font-size:11px;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);cursor:pointer;color:var(--text3)}
+  .schema-tab.active{background:var(--blue3);border-color:var(--blue);color:var(--blue)}
+  .status-bar{padding:6px 12px;background:var(--bg);border-top:1px solid var(--border);font-size:11px;color:var(--text3);display:flex;align-items:center;gap:8px;flex-shrink:0}
+  .dot{width:6px;height:6px;border-radius:50%;background:var(--text3);flex-shrink:0}
+  .dot.ok{background:var(--green)}
+  .dot.warn{background:var(--amber)}
+  .dot.err{background:var(--coral)}
+  .val-messages{margin-top:8px}
+  .val-msg{font-size:11px;padding:6px 8px;border-radius:var(--radius);margin-bottom:4px;line-height:1.5}
+  .val-msg.warn{background:rgba(246,195,66,.1);border:1px solid rgba(246,195,66,.25);color:var(--amber)}
+  .val-msg.err{background:rgba(255,107,107,.1);border:1px solid rgba(255,107,107,.25);color:var(--coral)}
+  .val-msg.ok{background:rgba(61,214,140,.1);border:1px solid rgba(61,214,140,.25);color:var(--green)}
+  .stats-row{display:flex;gap:8px;margin-bottom:12px}
+  .stat-card{flex:1;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:8px;text-align:center}
+  .stat-num{font-size:18px;font-weight:700;color:var(--blue)}
+  .stat-lbl{font-size:10px;color:var(--text3);margin-top:2px}
+
+  /* SVG graph */
+  svg.graph{width:100%;height:100%;cursor:grab}
+  svg.graph.grabbing{cursor:grabbing}
+  .node-group{cursor:pointer}
+  .node-group:hover .node-rect{filter:brightness(1.2)}
+  .node-rect{stroke-width:1.5;transition:filter .15s}
+  .node-label-id{font-size:11px;font-weight:600;fill:#fff}
+  .node-label-name{font-size:10px;fill:rgba(255,255,255,.7)}
+  .edge-line{stroke-width:1.5;fill:none;marker-end:url(#arrowhead)}
+  .edge-line.cycle{stroke-dasharray:5,3}
+  .edge-label{font-size:10px;fill:var(--amber);font-weight:500}
+  .node-rect.selected{stroke-width:2.5}
+  .node-rect.focused{stroke-width:2.5}
+
+  /* Detail panel */
+  .entity-badge{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:20px;font-size:11px;font-weight:500;margin-bottom:8px}
+  .detail-name{font-size:15px;font-weight:600;color:var(--text);margin-bottom:4px;line-height:1.3}
+  .detail-id{font-size:11px;color:var(--text3);margin-bottom:12px;font-family:monospace}
+  .detail-meta{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}
+  .meta-item{background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:8px}
+  .meta-label{font-size:10px;color:var(--text3);margin-bottom:2px}
+  .meta-value{font-size:12px;color:var(--text);font-weight:500}
+  .rel-table{width:100%;border-collapse:collapse;font-size:12px;margin-bottom:14px}
+  .rel-table th{text-align:left;padding:5px 8px;color:var(--text3);font-weight:500;border-bottom:1px solid var(--border);font-size:10px;text-transform:uppercase;letter-spacing:.5px}
+  .rel-table td{padding:5px 8px;border-bottom:1px solid var(--border);vertical-align:middle}
+  .rel-table tr:last-child td{border-bottom:none}
+  .rel-table tr:hover td{background:var(--bg3)}
+  .pct-bar{display:flex;align-items:center;gap:6px}
+  .pct-track{flex:1;height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+  .pct-fill{height:100%;border-radius:2px;background:var(--blue)}
+  .pct-text{font-size:11px;color:var(--blue);font-weight:600;min-width:36px;text-align:right}
+  .cap-table-wrap{overflow-x:auto}
+  .convergence-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:12px;font-size:10px;margin-bottom:8px}
+  .convergence-badge.ok{background:rgba(61,214,140,.1);border:1px solid rgba(61,214,140,.25);color:var(--green)}
+  .convergence-badge.warn{background:rgba(246,195,66,.1);border:1px solid rgba(246,195,66,.25);color:var(--amber)}
+  .entity-link{color:var(--blue);text-decoration:none;cursor:pointer;font-weight:500}
+  .entity-link:hover{text-decoration:underline}
+  .no-data{color:var(--text3);font-size:12px;padding:16px 0;text-align:center}
+  .export-row{display:flex;gap:8px;margin-top:8px}
+  .tooltip{position:absolute;background:var(--bg3);border:1px solid var(--border);border-radius:var(--radius);padding:10px 12px;font-size:11px;pointer-events:none;z-index:200;max-width:220px;box-shadow:var(--shadow);line-height:1.7}
+  .tooltip-title{font-weight:600;color:var(--text);margin-bottom:4px}
+  .tooltip-row{color:var(--text2)}
+  .tooltip-row span{color:var(--text3)}
+  .help-text{font-size:11px;color:var(--text3);line-height:1.6;padding:8px 0}
+  .tab-bar{display:flex;border-bottom:1px solid var(--border);margin-bottom:12px}
+  .tab{padding:8px 12px;font-size:12px;color:var(--text3);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+  .tab.active{color:var(--blue);border-bottom-color:var(--blue)}
+  .sep{height:1px;background:var(--border);margin:12px 0}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const useState=React.useState,useEffect=React.useEffect,useRef=React.useRef,useCallback=React.useCallback,useMemo=React.useMemo;
+
+/* ─── CSV PARSING ─────────────────────────────────────────────────── */
+function parseCSV(text){
+  const lines=text.trim().split(/\r?\n/).filter(l=>l.trim());
+  if(!lines.length)return{headers:[],rows:[]};
+  const headers=lines[0].split(',').map(h=>h.trim().replace(/^"|"$/g,''));
+  const rows=lines.slice(1).map(l=>{
+    const cols=[];let cur='',inQ=false;
+    for(let c of l){
+      if(c==='"'){inQ=!inQ}
+      else if(c===','&&!inQ){cols.push(cur.trim());cur=''}
+      else cur+=c;
+    }
+    cols.push(cur.trim());
+    return Object.fromEntries(headers.map((h,i)=>[h,cols[i]||'']));
+  }).filter(r=>Object.values(r).some(v=>v));
+  return{headers,rows};
+}
+
+function parseStake(v){
+  if(!v&&v!==0)return null;
+  let s=String(v).replace('%','').trim();
+  let n=parseFloat(s);
+  if(isNaN(n))return null;
+  if(n>1)n=n/100;
+  return Math.max(0,Math.min(1,n));
+}
+
+function detectSchema(entHeaders){
+  const e=entHeaders.map(h=>h.toLowerCase());
+  if(e.includes('entity id')||e.includes('entity'))return'standard';
+  return'simple';
+}
+
+function loadData(entCSV,ownCSV){
+  const ep=parseCSV(entCSV),op=parseCSV(ownCSV);
+  const schema=detectSchema(ep.headers);
+  const entities=new Map(),warnings=[],errors=[];
+  if(schema==='standard'){
+    for(const r of ep.rows){
+      const id=(r['Entity ID']||r['EntityID']||'').trim();
+      const name=(r['Entity']||'').trim();
+      if(!id){warnings.push(`Row missing Entity ID, skipping: ${JSON.stringify(r)}`);continue;}
+      entities.set(id,{id,name:name||id,type:(r['Type']||'').trim(),location:(r['Location']||'').trim(),taxClass:(r['US Tax Class']||'').trim(),ERP:(r['ERP Number']||r['ERP']||'').trim()});
+    }
+    for(const r of op.rows){
+      const oid=(r['OwnerID']||'').trim(),aid=(r['AssetID']||'').trim();
+      const stake=parseStake(r['Stake']);
+      if(!oid||!aid){warnings.push(`Ownership row missing OwnerID or AssetID, skipping`);continue;}
+      if(stake===null){warnings.push(`Invalid stake "${r['Stake']}" for ${oid}→${aid}, skipping`);continue;}
+      if(!entities.has(oid))errors.push(`OwnerID "${oid}" not in Entities`);
+      if(!entities.has(aid))errors.push(`AssetID "${aid}" not in Entities`);
+      if(entities.has(oid)&&entities.has(aid)){
+        const e=entities.get(aid);
+        if(!e._owners)e._owners=[];
+        e._owners.push({id:oid,stake});
+        const o=entities.get(oid);
+        if(!o._subs)o._subs=[];
+        o._subs.push({id:aid,stake});
+      }
+    }
+  }else{
+    for(const r of ep.rows){
+      const id=(r['id']||'').trim(),name=(r['name']||'').trim();
+      if(!id)continue;
+      entities.set(id,{id,name:name||id,type:(r['type']||'').trim(),location:(r['jurisdiction']||r['location']||'').trim(),taxClass:'',ERP:''});
+    }
+    for(const r of op.rows){
+      const oid=(r['ownerId']||'').trim(),aid=(r['ownedId']||'').trim();
+      const stake=parseStake(r['pct']);
+      if(!oid||!aid||stake===null)continue;
+      if(!entities.has(oid))errors.push(`ownerId "${oid}" not in Entities`);
+      if(!entities.has(aid))errors.push(`ownedId "${aid}" not in Entities`);
+      if(entities.has(oid)&&entities.has(aid)){
+        const e=entities.get(aid);
+        if(!e._owners)e._owners=[];
+        e._owners.push({id:oid,stake});
+        const o=entities.get(oid);
+        if(!o._subs)o._subs=[];
+        o._subs.push({id:aid,stake});
+      }
+    }
+  }
+  const dedupe=arr=>{if(!arr)return[];const s=new Map();for(const x of arr){const k=x.id+'|'+x.stake;if(!s.has(k))s.set(k,x);}return[...s.values()]};
+  for(const e of entities.values()){e._owners=dedupe(e._owners||[]);e._subs=dedupe(e._subs||[]);}
+  return{entities,warnings:[...new Set(warnings)],errors:[...new Set(errors)],schema};
+}
+
+/* ─── CAP TABLE (FIXED-POINT ITERATIVE) ─────────────────────────────── */
+function computeCapTable(entities,targetId){
+  const ids=[...entities.keys()];
+  const N=ids.length;
+  const idx=Object.fromEntries(ids.map((id,i)=>[id,i]));
+  const ti=idx[targetId];
+  if(ti===undefined)return{rows:[],converged:true,iters:0};
+
+  // Build ownership matrix A where A[j][i] = stake of entity i in entity j (i owns j)
+  // We want effective_ownership[i] = direct stake in target + sum over k of (effective_ownership[k] * A[k][target's chain])
+  // Actually: for effective ownership by i of target, we do iterative:
+  // x_i^(n+1) = direct_stake(i->target) + sum_{j != target} direct_stake(i->j) * x_j^(n)
+  // Meaning "i owns target directly plus indirectly through j"
+  // Build: own[i][j] = direct stake i holds in j
+  const own=Array.from({length:N},()=>new Float64Array(N));
+  for(const e of entities.values()){
+    const j=idx[e.id];
+    for(const o of (e._owners||[])){
+      const i=idx[o.id];
+      if(i!==undefined&&j!==undefined)own[i][j]=o.stake;
+    }
+  }
+  // x[i] = effective ownership of i in target
+  let x=new Float64Array(N);
+  // Initialize with direct stakes
+  for(const o of (entities.get(targetId)._owners||[])){
+    const i=idx[o.id];
+    if(i!==undefined)x[i]=o.stake;
+  }
+  const MAX=500,TOL=1e-9;
+  let converged=false,iters=0;
+  for(let iter=0;iter<MAX;iter++){
+    iters++;
+    const xn=new Float64Array(N);
+    for(let i=0;i<N;i++){
+      // direct stake in target
+      xn[i]=own[i][ti];
+      // indirect: for each j that i directly owns in, j's effective ownership of target
+      for(let j=0;j<N;j++){
+        if(j===ti)continue;
+        xn[i]+=own[i][j]*x[j];
+      }
+    }
+    let delta=0;for(let i=0;i<N;i++)delta+=Math.abs(xn[i]-x[i]);
+    x=xn;
+    if(delta<TOL){converged=true;break;}
+  }
+  const rows=[];
+  for(let i=0;i<N;i++){
+    if(x[i]>1e-8&&i!==ti){
+      const ent=entities.get(ids[i]);
+      rows.push({id:ids[i],name:ent.name,effectivePct:x[i]});
+    }
+  }
+  rows.sort((a,b)=>b.effectivePct-a.effectivePct);
+  return{rows,converged,iters};
+}
+
+/* ─── GRAPH LAYOUT ──────────────────────────────────────────────────── */
+function buildVisibleSet(entities,focusId,ownerDepth,subDepth){
+  if(!focusId||!entities.has(focusId))return{nodes:new Set(),edges:[]};
+  const nodes=new Set([focusId]);
+  const edges=[];
+  const added=new Set();
+  const addEdge=(ownerId,assetId,stake)=>{
+    const k=`${ownerId}|${assetId}`;
+    if(!added.has(k)){added.add(k);edges.push({ownerId,assetId,stake});}
+  };
+  // Upstream (owners)
+  const up=(id,depth)=>{
+    if(depth<=0)return;
+    const e=entities.get(id);
+    if(!e)return;
+    for(const o of(e._owners||[])){
+      if(!nodes.has(o.id)){nodes.add(o.id);up(o.id,depth-1);}
+      addEdge(o.id,id,o.stake);
+    }
+  };
+  // Downstream (subs)
+  const dn=(id,depth)=>{
+    if(depth<=0)return;
+    const e=entities.get(id);
+    if(!e)return;
+    for(const s of(e._subs||[])){
+      if(!nodes.has(s.id)){nodes.add(s.id);dn(s.id,depth-1);}
+      addEdge(id,s.id,s.stake);
+    }
+  };
+  up(focusId,ownerDepth);
+  dn(focusId,subDepth);
+  return{nodes,edges};
+}
+
+function hierarchicalLayout(nodes,edges,focusId,W,H){
+  // Assign levels: focus=0, owners go negative, subs go positive
+  const level=new Map();
+  level.set(focusId,0);
+  const ownerEdges=new Map(),subEdges=new Map();
+  for(const e of edges){
+    if(!subEdges.has(e.ownerId))subEdges.set(e.ownerId,[]);
+    subEdges.get(e.ownerId).push(e.assetId);
+    if(!ownerEdges.has(e.assetId))ownerEdges.set(e.assetId,[]);
+    ownerEdges.get(e.assetId).push(e.ownerId);
+  }
+  // BFS up
+  let q=[focusId];const vis=new Set([focusId]);
+  while(q.length){
+    const nq=[];
+    for(const id of q){
+      for(const oid of(ownerEdges.get(id)||[])){
+        if(!level.has(oid)){level.set(oid,(level.get(id)||0)-1);}
+        if(!vis.has(oid)){vis.add(oid);nq.push(oid);}
+      }
+    }
+    q=nq;
+  }
+  // BFS down
+  q=[focusId];vis.clear();vis.add(focusId);
+  while(q.length){
+    const nq=[];
+    for(const id of q){
+      for(const sid of(subEdges.get(id)||[])){
+        if(!level.has(sid)){level.set(sid,(level.get(id)||0)+1);}
+        if(!vis.has(sid)){vis.add(sid);nq.push(sid);}
+      }
+    }
+    q=nq;
+  }
+  // Group by level
+  const byLevel=new Map();
+  for(const id of nodes){
+    const l=level.get(id)??0;
+    if(!byLevel.has(l))byLevel.set(l,[]);
+    byLevel.get(l).push(id);
+  }
+  const levels=[...byLevel.keys()].sort((a,b)=>a-b);
+  const NODE_W=120,NODE_H=52,GAP_X=24,GAP_Y=80;
+  const positions=new Map();
+  const totalH=(levels.length-1)*(NODE_H+GAP_Y);
+  const startY=(H-totalH)/2;
+  levels.forEach((l,li)=>{
+    const ids=byLevel.get(l);
+    const rowW=ids.length*(NODE_W+GAP_X)-GAP_X;
+    const startX=(W-rowW)/2;
+    ids.forEach((id,i)=>{
+      positions.set(id,{x:startX+i*(NODE_W+GAP_X),y:startY+li*(NODE_H+GAP_Y),w:NODE_W,h:NODE_H});
+    });
+  });
+  return positions;
+}
+
+/* ─── FORCE LAYOUT (D3) ─────────────────────────────────────────────── */
+function useForceLayout(nodeIds,edges,W,H,enabled,focusId,pinFocus){
+  const sim=useRef(null);
+  const positions=useRef(new Map());
+  const [tick,setTick]=useState(0);
+  const edgesRef=useRef(edges);
+  edgesRef.current=edges;
+
+  useEffect(()=>{
+    if(!enabled||!nodeIds.length)return;
+    const nodes=nodeIds.map(id=>({id,...(positions.current.get(id)||{x:W/2+(Math.random()-.5)*200,y:H/2+(Math.random()-.5)*200})}));
+    const links=edges.filter(e=>nodeIds.includes(e.ownerId)&&nodeIds.includes(e.assetId))
+      .map(e=>({source:e.ownerId,target:e.assetId}));
+    sim.current=d3.forceSimulation(nodes)
+      .force('link',d3.forceLink(links).id(d=>d.id).distance(120).strength(.6))
+      .force('charge',d3.forceManyBody().strength(-400))
+      .force('center',d3.forceCenter(W/2,H/2))
+      .force('collision',d3.forceCollide(70))
+      .on('tick',()=>{
+        for(const n of nodes){
+          if(pinFocus&&n.id===focusId){n.x=W/2;n.y=H/2;}
+          positions.current.set(n.id,{x:n.x,y:n.y,w:120,h:52,fx:pinFocus&&n.id===focusId?W/2:null,fy:pinFocus&&n.id===focusId?H/2:null});
+        }
+        setTick(t=>t+1);
+      });
+    return()=>{sim.current&&sim.current.stop();};
+  },[enabled,nodeIds.join(','),W,H,focusId,pinFocus]);
+
+  return{positions:positions.current,sim:sim.current};
+}
+
+/* ─── COLOR BY TYPE ─────────────────────────────────────────────────── */
+function nodeColor(entity,isFocused,isSelected){
+  if(isFocused)return{fill:'#1a3d7a',stroke:'#4a9eff'};
+  if(isSelected)return{fill:'#1a4a3a',stroke:'#3dd68c'};
+  const t=(entity.type||'').toLowerCase();
+  if(t.includes('hold'))return{fill:'#1e2a3a',stroke:'#36c8c8'};
+  if(t.includes('llc')||t.includes('limited liability'))return{fill:'#2a1e3a',stroke:'#9b72ff'};
+  if(t.includes('corp')||t.includes('inc'))return{fill:'#2a1e1e',stroke:'#ff6b6b'};
+  if(t.includes('partner'))return{fill:'#1e2a1e',stroke:'#3dd68c'};
+  if(t.includes('trust'))return{fill:'#2a2a1e',stroke:'#f6c342'};
+  return{fill:'#1e2535',stroke:'#3d4d6a'};
+}
+
+/* ─── SAMPLE DATA ────────────────────────────────────────────────────── */
+const SAMPLE_ENTITIES=`Entity,Type,Location,Entity ID,US Tax Class,ERP Number
+Global Holdings Corp,Corporation,Delaware,GHC001,C-Corp,ERP-001
+Alpha Parent LLC,LLC,New York,AP001,Disregarded,ERP-002
+Beta Partner Inc,Corporation,California,BP001,C-Corp,ERP-003
+JV Midco LLC,LLC,Delaware,JVM001,Partnership,ERP-004
+Sub-Alpha One Ltd,Ltd,United Kingdom,SA001,CFC,ERP-005
+Sub-Alpha Two LLC,LLC,Florida,SA002,Disregarded,ERP-006
+CrossHold Corp,Corporation,Nevada,CHC001,C-Corp,ERP-007
+Gamma Trust,Trust,New York,GT001,Grantor Trust,ERP-008
+Leaf Entity LLC,LLC,Texas,LE001,Disregarded,ERP-009
+Delta Partner LP,LP,Delaware,DP001,Partnership,ERP-010`;
+
+const SAMPLE_OWNERSHIP=`OwnerID,AssetID,Stake
+GHC001,AP001,100
+GHC001,BP001,60
+GT001,BP001,40
+AP001,JVM001,50
+BP001,JVM001,50
+AP001,SA001,80
+AP001,SA002,100
+JVM001,CHC001,70
+CHC001,DP001,30
+GHC001,DP001,40
+DP001,LE001,100
+CHC001,AP001,20
+SA001,SA002,15`;
+
+/* ─── MAIN APP ────────────────────────────────────────────────────── */
+export default function App(){
+  const [entCSV,setEntCSV]=useState(SAMPLE_ENTITIES);
+  const [ownCSV,setOwnCSV]=useState(SAMPLE_OWNERSHIP);
+  const [data,setData]=useState(null);
+  const [validMsgs,setValidMsgs]=useState([]);
+  const [focusId,setFocusId]=useState(null);
+  const [selectedId,setSelectedId]=useState(null);
+  const [ownerDepth,setOwnerDepth]=useState(2);
+  const [subDepth,setSubDepth]=useState(2);
+  const [forceMode,setForceMode]=useState(false);
+  const [simRunning,setSimRunning]=useState(true);
+  const [pinFocus,setPinFocus]=useState(false);
+  const [searchQ,setSearchQ]=useState('');
+  const [showSearch,setShowSearch]=useState(false);
+  const [tooltip,setTooltip]=useState(null);
+  const [pan,setPan]=useState({x:0,y:0});
+  const [zoom,setZoom]=useState(1);
+  const [isPanning,setIsPanning]=useState(false);
+  const [lastPan,setLastPan]=useState(null);
+  const [dragging,setDragging]=useState(null);
+  const [manualPos,setManualPos]=useState(new Map());
+  const [detailTab,setDetailTab]=useState('overview');
+  const [sideTab,setSideTab]=useState('data');
+  const svgRef=useRef(null);
+  const gRef=useRef(null);
+  const wrapRef=useRef(null);
+  const [dims,setDims]=useState({W:800,H:600});
+
+  useEffect(()=>{
+    const obs=new ResizeObserver(e=>{
+      const{width,height}=e[0].contentRect;
+      setDims({W:width,H:height});
+    });
+    if(wrapRef.current)obs.observe(wrapRef.current);
+    return()=>obs.disconnect();
+  },[]);
+
+  // Load data
+  const handleLoad=useCallback(()=>{
+    try{
+      const result=loadData(entCSV,ownCSV);
+      setData(result);
+      const msgs=[];
+      if(result.errors.length)result.errors.forEach(e=>msgs.push({type:'err',text:e}));
+      if(result.warnings.length)result.warnings.forEach(w=>msgs.push({type:'warn',text:w}));
+      if(!msgs.length)msgs.push({type:'ok',text:`Loaded ${result.entities.size} entities, schema: ${result.schema}`});
+      setValidMsgs(msgs);
+      setManualPos(new Map());
+      // Auto-focus first entity
+      const first=[...result.entities.keys()][0];
+      if(first){setFocusId(first);setSelectedId(first);}
+    }catch(err){
+      setValidMsgs([{type:'err',text:'Parse error: '+err.message}]);
+    }
+  },[entCSV,ownCSV]);
+
+  useEffect(()=>{handleLoad();},[]);
+
+  // Visible graph
+  const {nodes:visNodes,edges:visEdges}=useMemo(()=>{
+    if(!data||!focusId)return{nodes:new Set(),edges:[]};
+    return buildVisibleSet(data.entities,focusId,ownerDepth,subDepth);
+  },[data,focusId,ownerDepth,subDepth]);
+
+  const nodeList=useMemo(()=>[...visNodes],[visNodes]);
+
+  // Hierarchical positions
+  const hierPos=useMemo(()=>{
+    if(!data||!focusId||!nodeList.length)return new Map();
+    return hierarchicalLayout(nodeList,visEdges,focusId,dims.W,dims.H);
+  },[data,focusId,nodeList,visEdges,dims]);
+
+  // Force layout
+  const {positions:forcePos,sim}=useForceLayout(
+    forceMode?nodeList:[],[],dims.W,dims.H,forceMode&&simRunning,focusId,pinFocus
+  );
+
+  const getPos=useCallback((id)=>{
+    if(manualPos.has(id))return manualPos.get(id);
+    if(forceMode&&forcePos.has(id))return forcePos.get(id);
+    return hierPos.get(id)||{x:dims.W/2,y:dims.H/2,w:120,h:52};
+  },[forceMode,forcePos,hierPos,manualPos,dims]);
+
+  // Edge path (curved bezier)
+  const edgePath=useCallback((e)=>{
+    const sp=getPos(e.ownerId),tp=getPos(e.assetId);
+    if(!sp||!tp)return'';
+    const sx=sp.x+(sp.w||120)/2,sy=sp.y+(sp.h||52);
+    const tx=tp.x+(tp.w||120)/2,ty=tp.y;
+    if(Math.abs(sy-ty)<10){
+      const mx=(sx+tx)/2,my=(sy+ty)/2-40;
+      return`M${sx},${sy} Q${mx},${my} ${tx},${ty}`;
+    }
+    const cy=(sy+ty)/2;
+    return`M${sx},${sy} C${sx},${cy} ${tx},${cy} ${tx},${ty}`;
+  },[getPos]);
+
+  // Detect cycles
+  const cycleEdges=useMemo(()=>{
+    const s=new Set();
+    for(const e of visEdges){
+      // edge is a cycle if there's a path from assetId back to ownerId
+      const q=[e.assetId];const vis2=new Set([e.assetId]);
+      let found=false;
+      while(q.length&&!found){
+        const cur=q.shift();
+        const ent=data?.entities.get(cur);
+        for(const sub of(ent?._subs||[])){
+          if(sub.id===e.ownerId){found=true;break;}
+          if(!vis2.has(sub.id)&&visNodes.has(sub.id)){vis2.add(sub.id);q.push(sub.id);}
+        }
+      }
+      if(found)s.add(`${e.ownerId}|${e.assetId}`);
+    }
+    return s;
+  },[visEdges,data,visNodes]);
+
+  // Cap table
+  const capTable=useMemo(()=>{
+    if(!data||!selectedId)return null;
+    return computeCapTable(data.entities,selectedId);
+  },[data,selectedId]);
+
+  // Search
+  const searchResults=useMemo(()=>{
+    if(!data||!searchQ.trim())return[];
+    const q=searchQ.toLowerCase();
+    return[...data.entities.values()].filter(e=>
+      e.id.toLowerCase().includes(q)||e.name.toLowerCase().includes(q)
+    ).slice(0,10);
+  },[data,searchQ]);
+
+  // Pan & zoom
+  const onWheel=useCallback((e)=>{
+    e.preventDefault();
+    const factor=e.deltaY<0?1.1:0.9;
+    setZoom(z=>Math.max(.1,Math.min(5,z*factor)));
+  },[]);
+
+  const onMouseDownSVG=useCallback((e)=>{
+    if(e.target.closest('.node-group'))return;
+    setIsPanning(true);setLastPan({x:e.clientX,y:e.clientY});
+  },[]);
+  const onMouseMove=useCallback((e)=>{
+    if(dragging){
+      const rect=svgRef.current.getBoundingClientRect();
+      const x=(e.clientX-rect.left)/zoom-pan.x/zoom-(dragging.w||120)/2;
+      const y=(e.clientY-rect.top)/zoom-pan.y/zoom-(dragging.h||52)/2;
+      setManualPos(m=>{const nm=new Map(m);nm.set(dragging.id,{...getPos(dragging.id),x,y});return nm;});
+    }else if(isPanning&&lastPan){
+      setPan(p=>({x:p.x+(e.clientX-lastPan.x),y:p.y+(e.clientY-lastPan.y)}));
+      setLastPan({x:e.clientX,y:e.clientY});
+    }
+  },[dragging,isPanning,lastPan,zoom,pan,getPos]);
+  const onMouseUp=useCallback(()=>{setIsPanning(false);setDragging(null);setLastPan(null);},[]);
+
+  // Node events
+  const onNodeMouseDown=useCallback((e,id)=>{
+    e.stopPropagation();
+    const p=getPos(id);
+    setDragging({id,w:p?.w||120,h:p?.h||52});
+  },[getPos]);
+  const onNodeClick=useCallback((e,id)=>{
+    if(Math.abs(e.movementX)+Math.abs(e.movementY)<3){
+      setSelectedId(id);setDetailTab('overview');
+    }
+  },[]);
+  const onNodeDblClick=useCallback((e,id)=>{
+    e.stopPropagation();
+    setFocusId(id);setSelectedId(id);setManualPos(new Map());
+  },[]);
+
+  // Center on focus
+  const centerFocus=useCallback(()=>{
+    if(!focusId)return;
+    const p=getPos(focusId);
+    if(!p)return;
+    setPan({x:dims.W/2-p.x-(p.w||120)/2,y:dims.H/2-p.y-(p.h||52)/2});
+  },[focusId,getPos,dims]);
+
+  useEffect(()=>{
+    if(focusId&&!forceMode)setTimeout(centerFocus,50);
+  },[focusId,forceMode]);
+
+  // Export PNG
+  const exportPNG=useCallback(()=>{
+    const svg=svgRef.current;
+    if(!svg)return;
+    const s=new XMLSerializer().serializeToString(svg);
+    const canvas=document.createElement('canvas');
+    canvas.width=dims.W*2;canvas.height=dims.H*2;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#0f1117';ctx.fillRect(0,0,canvas.width,canvas.height);
+    const img=new Image();
+    img.onload=()=>{ctx.drawImage(img,0,0,canvas.width,canvas.height);
+      const a=document.createElement('a');a.href=canvas.toDataURL('image/png');
+      a.download='entity-map.png';a.click();};
+    img.src='data:image/svg+xml;base64,'+btoa(unescape(encodeURIComponent(s)));
+  },[dims]);
+
+  // Export CSV cap table
+  const exportCapCSV=useCallback(()=>{
+    if(!capTable)return;
+    const rows=[['Entity ID','Entity Name','Effective Ownership %'],...capTable.rows.map(r=>[r.id,r.name,(r.effectivePct*100).toFixed(4)])];
+    const csv=rows.map(r=>r.join(',')).join('\n');
+    const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+    a.download=`cap-table-${selectedId}.csv`;a.click();
+  },[capTable,selectedId]);
+
+  // File upload
+  const handleFile=useCallback((file,setter)=>{
+    const r=new FileReader();r.onload=e=>setter(e.target.result);r.readAsText(file);
+  },[]);
+
+  const selEnt=selectedId&&data?data.entities.get(selectedId):null;
+
+  return(
+    <div className="app">
+      {/* ── SIDEBAR ── */}
+      <div className="sidebar">
+        <div className="sidebar-header">
+          <div className="sidebar-title">Entity Ownership Map</div>
+          <div className="sidebar-sub">Interactive corporate structure viewer</div>
+        </div>
+        <div style={{display:'flex',borderBottom:'1px solid var(--border)',flexShrink:0}}>
+          {['data','info'].map(t=>(
+            <div key={t} className={`tab ${sideTab===t?'active':''}`} style={{flex:1,textAlign:'center'}} onClick={()=>setSideTab(t)}>
+              {t==='data'?'Data Input':'Guide'}
+            </div>
+          ))}
+        </div>
+        <div className="sidebar-body">
+        {sideTab==='data'?(
+          <>
+          <div className="section-label">Entities CSV</div>
+          <div className="upload-area" onDragOver={e=>{e.preventDefault();e.currentTarget.classList.add('drag')}}
+            onDragLeave={e=>e.currentTarget.classList.remove('drag')}
+            onDrop={e=>{e.preventDefault();e.currentTarget.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)handleFile(f,setEntCSV);}}>
+            <label className="upload-btn" style={{cursor:'pointer'}}>
+              Upload CSV<input type="file" accept=".csv,.txt" style={{display:'none'}} onChange={e=>{if(e.target.files[0])handleFile(e.target.files[0],setEntCSV);}}/>
+            </label>
+            <p>or drag & drop</p>
+          </div>
+          <textarea className="csv-paste" value={entCSV} onChange={e=>setEntCSV(e.target.value)} placeholder="Paste Entities CSV here…"/>
+          <div style={{marginBottom:12}}/>
+          <div className="section-label">Ownership CSV</div>
+          <div className="upload-area" onDragOver={e=>{e.preventDefault();e.currentTarget.classList.add('drag')}}
+            onDragLeave={e=>e.currentTarget.classList.remove('drag')}
+            onDrop={e=>{e.preventDefault();e.currentTarget.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)handleFile(f,setOwnCSV);}}>
+            <label className="upload-btn" style={{cursor:'pointer'}}>
+              Upload CSV<input type="file" accept=".csv,.txt" style={{display:'none'}} onChange={e=>{if(e.target.files[0])handleFile(e.target.files[0],setOwnCSV);}}/>
+            </label>
+            <p>or drag & drop</p>
+          </div>
+          <textarea className="csv-paste" value={ownCSV} onChange={e=>setOwnCSV(e.target.value)} placeholder="Paste Ownership CSV here…"/>
+          <div style={{marginTop:10,display:'flex',gap:8}}>
+            <button className="btn primary" style={{flex:1}} onClick={handleLoad}>Load Data</button>
+            <button className="btn" onClick={()=>{setEntCSV(SAMPLE_ENTITIES);setOwnCSV(SAMPLE_OWNERSHIP);}}>Sample</button>
+          </div>
+          <div className="val-messages">
+            {validMsgs.map((m,i)=><div key={i} className={`val-msg ${m.type}`}>{m.text}</div>)}
+          </div>
+          {data&&(
+            <>
+            <div className="sep"/>
+            <div className="stats-row">
+              <div className="stat-card"><div className="stat-num">{data.entities.size}</div><div className="stat-lbl">Entities</div></div>
+              <div className="stat-card"><div className="stat-num">{[...data.entities.values()].reduce((a,e)=>a+(e._subs||[]).length,0)}</div><div className="stat-lbl">Edges</div></div>
+            </div>
+            </>
+          )}
+          </>
+        ):(
+          <div className="help-text">
+            <strong style={{color:'var(--text)'}}>Navigation</strong><br/>
+            • <b>Click</b> node → open details panel<br/>
+            • <b>Double-click</b> node → re-focus graph on it<br/>
+            • <b>Scroll</b> → zoom in/out<br/>
+            • <b>Drag background</b> → pan canvas<br/>
+            • <b>Drag node</b> → reposition manually<br/><br/>
+            <strong style={{color:'var(--text)'}}>Toolbar</strong><br/>
+            • Search → jump to any entity<br/>
+            • ↑/↓ depth controls → expand owners / subs<br/>
+            • Collapse/Expand → reset depth to 0,0 or 3,3<br/>
+            • Force toggle → switch to physics layout<br/>
+            • Pin → lock focus node to center<br/>
+            • PNG / CSV → export current view<br/><br/>
+            <strong style={{color:'var(--text)'}}>Schemas supported</strong><br/>
+            <b>standard:</b><br/>
+            Entities: Entity, Type, Location, Entity ID, US Tax Class, ERP Number<br/>
+            Ownership: OwnerID, AssetID, Stake<br/><br/>
+            <b>Simple:</b><br/>
+            Entities: id, name, jurisdiction, type<br/>
+            Ownership: ownerId, ownedId, pct<br/><br/>
+            <strong style={{color:'var(--text)'}}>Stake formats accepted</strong><br/>
+            50.5 · 0.505 · 50.5% · 0.505%<br/><br/>
+            <strong style={{color:'var(--text)'}}>Dashed edges</strong> = detected cycles/cross-holdings<br/>
+          </div>
+        )}
+        </div>
+      </div>
+
+      {/* ── MAIN ── */}
+      <div className="main">
+        {/* TOOLBAR */}
+        <div className="toolbar">
+          {/* Search */}
+          <div className="search-wrap" style={{position:'relative'}}>
+            <span className="search-icon">⌕</span>
+            <input className="search-input" value={searchQ}
+              onChange={e=>{setSearchQ(e.target.value);setShowSearch(true)}}
+              onFocus={()=>setShowSearch(true)}
+              onBlur={()=>setTimeout(()=>setShowSearch(false),200)}
+              placeholder="Search entity…"/>
+            {showSearch&&searchResults.length>0&&(
+              <div className="search-results">
+                {searchResults.map(e=>(
+                  <div key={e.id} className="search-result" onMouseDown={()=>{
+                    setFocusId(e.id);setSelectedId(e.id);setSearchQ('');setShowSearch(false);setManualPos(new Map());
+                  }}>
+                    <div className="search-result-name">{e.name}</div>
+                    <div className="search-result-id">{e.id} · {e.type} · {e.location}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          {searchQ&&<button className="btn btn-icon" onClick={()=>{setSearchQ('');setShowSearch(false);}}>✕</button>}
+
+          <div className="divider"/>
+
+          {/* Depth controls */}
+          <span className="label">Owners</span>
+          <div className="depth-control">
+            <button className="btn btn-icon" onClick={()=>setOwnerDepth(d=>Math.max(0,d-1))}>−</button>
+            <span className="depth-val">{ownerDepth}</span>
+            <button className="btn btn-icon" onClick={()=>setOwnerDepth(d=>d+1)}>+</button>
+          </div>
+          <span className="label">Subs</span>
+          <div className="depth-control">
+            <button className="btn btn-icon" onClick={()=>setSubDepth(d=>Math.max(0,d-1))}>−</button>
+            <span className="depth-val">{subDepth}</span>
+            <button className="btn btn-icon" onClick={()=>setSubDepth(d=>d+1)}>+</button>
+          </div>
+          <button className="btn" onClick={()=>{setOwnerDepth(0);setSubDepth(0);}}>Collapse</button>
+          <button className="btn" onClick={()=>{setOwnerDepth(3);setSubDepth(3);}}>Expand</button>
+
+          <div className="divider"/>
+
+          {/* Layout */}
+          <label className="toggle" onClick={()=>{setForceMode(f=>!f);setManualPos(new Map());}}>
+            <div className={`toggle-track ${forceMode?'on':''}`}><div className="toggle-thumb"/></div>
+            Force layout
+          </label>
+          {forceMode&&(
+            <label className="toggle" onClick={()=>setSimRunning(r=>!r)}>
+              <div className={`toggle-track ${simRunning?'on':''}`}><div className="toggle-thumb"/></div>
+              {simRunning?'Running':'Paused'}
+            </label>
+          )}
+          <label className="toggle" onClick={()=>setPinFocus(p=>!p)}>
+            <div className={`toggle-track ${pinFocus?'on':''}`}><div className="toggle-thumb"/></div>
+            Pin focus
+          </label>
+          <button className="btn" onClick={()=>{setManualPos(new Map());setPan({x:0,y:0});setZoom(1);setTimeout(centerFocus,50);}}>Reset view</button>
+
+          <div className="divider"/>
+
+          {/* Export */}
+          <button className="btn" onClick={exportPNG}>↓ PNG</button>
+          <button className="btn" disabled={!capTable} onClick={exportCapCSV}>↓ Cap CSV</button>
+        </div>
+
+        {/* GRAPH */}
+        <div className="graph-wrap" ref={wrapRef}
+          onWheel={onWheel}
+          onMouseMove={onMouseMove}
+          onMouseUp={onMouseUp}
+          onMouseLeave={onMouseUp}>
+          <svg ref={svgRef} className={`graph ${isPanning?'grabbing':''}`}
+            onMouseDown={onMouseDownSVG}>
+            <defs>
+              <marker id="arrowhead" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                <path d="M0,0 L8,3 L0,6 Z" fill="var(--border2)"/>
+              </marker>
+              <marker id="arrowhead-cycle" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+                <path d="M0,0 L8,3 L0,6 Z" fill="var(--amber2)"/>
+              </marker>
+            </defs>
+            <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
+              {/* Edges */}
+              {visEdges.map((e,i)=>{
+                const p=edgePath(e);
+                if(!p)return null;
+                const isCycle=cycleEdges.has(`${e.ownerId}|${e.assetId}`);
+                const sp=getPos(e.ownerId),tp=getPos(e.assetId);
+                const mx=((sp?.x||0)+(sp?.w||120)/2+(tp?.x||0)+(tp?.w||120)/2)/2;
+                const my=((sp?.y||0)+(sp?.h||52)+(tp?.y||0))/2-10;
+                return(
+                  <g key={i}>
+                    <path d={p} className={`edge-line ${isCycle?'cycle':''}`}
+                      stroke={isCycle?'var(--amber)':'var(--border2)'}
+                      markerEnd={`url(#${isCycle?'arrowhead-cycle':'arrowhead'})`}/>
+                    <text className="edge-label" x={mx} y={my} textAnchor="middle">
+                      {(e.stake*100).toFixed(1)}%
+                    </text>
+                  </g>
+                );
+              })}
+              {/* Nodes */}
+              {nodeList.map(id=>{
+                const e=data?.entities.get(id);
+                if(!e)return null;
+                const p=getPos(id);
+                if(!p)return null;
+                const isFocused=id===focusId;
+                const isSelected=id===selectedId;
+                const c=nodeColor(e,isFocused,isSelected);
+                const W=p.w||120,H=p.h||52;
+                return(
+                  <g key={id} className="node-group"
+                    transform={`translate(${p.x},${p.y})`}
+                    onMouseDown={ev=>onNodeMouseDown(ev,id)}
+                    onMouseUp={ev=>onNodeClick(ev,id)}
+                    onDoubleClick={ev=>onNodeDblClick(ev,id)}
+                    onMouseEnter={ev=>{
+                      const r=ev.currentTarget.getBoundingClientRect();
+                      const wr=wrapRef.current.getBoundingClientRect();
+                      setTooltip({id,x:r.right-wr.left+8,y:r.top-wr.top});
+                    }}
+                    onMouseLeave={()=>setTooltip(null)}>
+                    <rect className={`node-rect ${isFocused?'focused':''} ${isSelected?'selected':''}`}
+                      width={W} height={H} rx={8}
+                      fill={c.fill} stroke={c.stroke}/>
+                    <text className="node-label-id" x={W/2} y={20} textAnchor="middle" dominantBaseline="middle">
+                      {id.length>14?id.slice(0,13)+'…':id}
+                    </text>
+                    <text className="node-label-name" x={W/2} y={38} textAnchor="middle" dominantBaseline="middle">
+                      {(e.name||'').length>16?(e.name||'').slice(0,15)+'…':e.name}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+          </svg>
+
+          {/* Tooltip */}
+          {tooltip&&data&&(()=>{
+            const e=data.entities.get(tooltip.id);
+            if(!e)return null;
+            return(
+              <div className="tooltip" style={{left:tooltip.x,top:tooltip.y}}>
+                <div className="tooltip-title">{e.name}</div>
+                <div className="tooltip-row"><span>ID: </span>{e.id}</div>
+                {e.type&&<div className="tooltip-row"><span>Type: </span>{e.type}</div>}
+                {e.location&&<div className="tooltip-row"><span>Location: </span>{e.location}</div>}
+                {e.taxClass&&<div className="tooltip-row"><span>Tax Class: </span>{e.taxClass}</div>}
+                {e.ERP&&<div className="tooltip-row"><span>ERP #: </span>{e.ERP}</div>}
+                <div className="tooltip-row" style={{marginTop:4,color:'var(--text3)',fontSize:10}}>Double-click to focus</div>
+              </div>
+            );
+          })()}
+
+          {/* Empty state */}
+          {!data&&(
+            <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',flexDirection:'column',gap:12,color:'var(--text3)'}}>
+              <div style={{fontSize:32}}>⬡</div>
+              <div style={{fontSize:14}}>Load data to visualize the ownership graph</div>
+            </div>
+          )}
+          {data&&nodeList.length===0&&(
+            <div style={{position:'absolute',inset:0,display:'flex',alignItems:'center',justifyContent:'center',color:'var(--text3)',fontSize:14}}>
+              Search for an entity or select one to begin
+            </div>
+          )}
+        </div>
+
+        {/* STATUS BAR */}
+        <div className="status-bar">
+          {data?(
+            <>
+            <div className={`dot ${validMsgs.some(m=>m.type==='err')?'err':validMsgs.some(m=>m.type==='warn')?'warn':'ok'}`}/>
+            <span>{nodeList.length} nodes · {visEdges.length} edges visible</span>
+            {focusId&&<span>· Focus: <b style={{color:'var(--blue)'}}>{focusId}</b></span>}
+            {cycleEdges.size>0&&<span style={{color:'var(--amber)'}}>· {cycleEdges.size} cycle edge{cycleEdges.size>1?'s':''} (dashed)</span>}
+            </>
+          ):<span>No data loaded</span>}
+        </div>
+      </div>
+
+      {/* ── DETAIL PANEL ── */}
+      <div className="detail-panel">
+        <div className="detail-header">
+          <div style={{fontSize:11,color:'var(--text3)',marginBottom:4}}>Selected entity</div>
+          {selEnt?(
+            <>
+            <div className="detail-name">{selEnt.name}</div>
+            <div className="detail-id">{selEnt.id}</div>
+            </>
+          ):<div style={{color:'var(--text3)',fontSize:12}}>Click a node to inspect</div>}
+        </div>
+        {selEnt&&(
+          <>
+          <div className="tab-bar">
+            {['overview','owners','subs','captable'].map(t=>(
+              <div key={t} className={`tab ${detailTab===t?'active':''}`} onClick={()=>setDetailTab(t)}>
+                {t==='captable'?'Cap Table':t.charAt(0).toUpperCase()+t.slice(1)}
+              </div>
+            ))}
+          </div>
+          <div className="detail-body">
+            {detailTab==='overview'&&(
+              <>
+              <div className="detail-meta">
+                {[['Type',selEnt.type||'—'],['Location',selEnt.location||'—'],['Tax Class',selEnt.taxClass||'—'],['ERP #',selEnt.ERP||'—']].map(([l,v])=>(
+                  <div key={l} className="meta-item"><div className="meta-label">{l}</div><div className="meta-value">{v}</div></div>
+                ))}
+              </div>
+              <div className="section-label">Quick stats</div>
+              <div className="stats-row">
+                <div className="stat-card">
+                  <div className="stat-num">{(selEnt._owners||[]).length}</div>
+                  <div className="stat-lbl">Direct owners</div>
+                </div>
+                <div className="stat-card">
+                  <div className="stat-num">{(selEnt._subs||[]).length}</div>
+                  <div className="stat-lbl">Subsidiaries</div>
+                </div>
+              </div>
+              <div className="section-label" style={{marginTop:4}}>Actions</div>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                <button className="btn primary" onClick={()=>{setFocusId(selectedId);setManualPos(new Map());}}>Focus graph here</button>
+                <button className="btn" onClick={exportPNG}>Export PNG</button>
+              </div>
+              </>
+            )}
+
+            {detailTab==='owners'&&(
+              <>
+              <div className="section-label">Direct owners of {selEnt.id}</div>
+              {(selEnt._owners||[]).length===0?(
+                <div className="no-data">No owners — this is a root entity</div>
+              ):(
+                <table className="rel-table">
+                  <thead><tr><th>Entity</th><th>Stake</th></tr></thead>
+                  <tbody>
+                    {(selEnt._owners||[]).sort((a,b)=>b.stake-a.stake).map(o=>{
+                      const oe=data.entities.get(o.id);
+                      return(
+                        <tr key={o.id}>
+                          <td>
+                            <a className="entity-link" onClick={()=>{setSelectedId(o.id);setFocusId(o.id);setManualPos(new Map());}}>
+                              {oe?.name||o.id}
+                            </a>
+                            <div style={{fontSize:10,color:'var(--text3)'}}>{o.id}</div>
+                          </td>
+                          <td>
+                            <div className="pct-bar">
+                              <div className="pct-track"><div className="pct-fill" style={{width:`${o.stake*100}%`}}/></div>
+                              <span className="pct-text">{(o.stake*100).toFixed(1)}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              </>
+            )}
+
+            {detailTab==='subs'&&(
+              <>
+              <div className="section-label">Direct subsidiaries of {selEnt.id}</div>
+              {(selEnt._subs||[]).length===0?(
+                <div className="no-data">No subsidiaries — this is a leaf entity</div>
+              ):(
+                <table className="rel-table">
+                  <thead><tr><th>Entity</th><th>Stake</th></tr></thead>
+                  <tbody>
+                    {(selEnt._subs||[]).sort((a,b)=>b.stake-a.stake).map(s=>{
+                      const se=data.entities.get(s.id);
+                      return(
+                        <tr key={s.id}>
+                          <td>
+                            <a className="entity-link" onClick={()=>{setSelectedId(s.id);setFocusId(s.id);setManualPos(new Map());}}>
+                              {se?.name||s.id}
+                            </a>
+                            <div style={{fontSize:10,color:'var(--text3)'}}>{s.id}</div>
+                          </td>
+                          <td>
+                            <div className="pct-bar">
+                              <div className="pct-track"><div className="pct-fill" style={{width:`${s.stake*100}%`}}/></div>
+                              <span className="pct-text">{(s.stake*100).toFixed(1)}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              </>
+            )}
+
+            {detailTab==='captable'&&capTable&&(
+              <>
+              <div className={`convergence-badge ${capTable.converged?'ok':'warn'}`}>
+                {capTable.converged?'✓ Converged':'⚠ Did not converge — treat as directional'} · {capTable.iters} iters
+              </div>
+              <div className="section-label">Effective (indirect) ownership of {selEnt.id}</div>
+              {!capTable.converged&&(
+                <div className="val-msg warn" style={{marginBottom:8}}>
+                  Indirect ownership calc did not converge. Cross-holdings may cause instability. Results are directional approximations only.
+                </div>
+              )}
+              {capTable.rows.length===0?(
+                <div className="no-data">No upstream owners found</div>
+              ):(
+                <div className="cap-table-wrap">
+                  <table className="rel-table">
+                    <thead><tr><th>Owner</th><th>Effective %</th></tr></thead>
+                    <tbody>
+                      {capTable.rows.map(r=>(
+                        <tr key={r.id}>
+                          <td>
+                            <a className="entity-link" onClick={()=>{setSelectedId(r.id);setFocusId(r.id);setManualPos(new Map());}}>
+                              {r.name}
+                            </a>
+                            <div style={{fontSize:10,color:'var(--text3)'}}>{r.id}</div>
+                          </td>
+                          <td>
+                            <div className="pct-bar">
+                              <div className="pct-track"><div className="pct-fill" style={{width:`${Math.min(100,r.effectivePct*100)}%`,background:r.effectivePct>.5?'var(--green)':r.effectivePct>.25?'var(--blue)':'var(--text3)'}}/></div>
+                              <span className="pct-text" style={{color:r.effectivePct>.5?'var(--green)':r.effectivePct>.25?'var(--blue)':'var(--text2)'}}>{(r.effectivePct*100).toFixed(2)}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="export-row">
+                <button className="btn primary" onClick={exportCapCSV}>↓ Export CSV</button>
+              </div>
+              </>
+            )}
+          </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+</script>
+<script>
+(function(){
+  function mount(){
+    var src=document.querySelector('script[type="text/babel"]').textContent;
+    // Strip ES module export syntax so new Function() works
+    var cleaned=src
+      .replace(/export\s+default\s+function\s+/g,'window.__EOM_APP__=function ')
+      .replace(/export\s+default\s+/g,'window.__EOM_APP__=');
+    // Disable CommonJS transform so Babel won't emit require/exports
+    var transformed=Babel.transform(cleaned,{
+      presets:[['react',{}]],
+      sourceType:'script'
+    }).code;
+    // Provide a stub exports/module so any residual CJS refs don't throw
+    var mod={exports:{}};
+    var fn=new Function('React','ReactDOM','d3','exports','module',transformed);
+    fn(React,ReactDOM,d3,mod.exports,mod);
+    ReactDOM.createRoot(document.getElementById('root')).render(
+      React.createElement(window.__EOM_APP__)
+    );
+  }
+  if(document.readyState==='loading'){
+    document.addEventListener('DOMContentLoaded',mount);
+  }else{
+    mount();
+  }
+})();
+</script>
+</body>
+</html>
